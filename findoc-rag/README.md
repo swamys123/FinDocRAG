@@ -127,6 +127,25 @@ npm run build
 npm run lint
 ```
 
+## Run the Golden Evaluation Harness
+
+With the backend and local PostgreSQL/Kafka stack running and provider credentials configured:
+
+```bash
+./gradlew evalHarness --console=plain
+```
+
+The harness authenticates with the seeded demo account, uploads `../sample-service-agreement.pdf`, waits for ingestion, asks every question in `src/test/resources/eval/sample-service-agreement.golden.json`, and writes a uniquely timestamped report under `build/eval/` (for example, `golden-results-20261126T101828.123456Z.json`). Existing reports are never overwritten.
+
+To reduce free-tier provider rate limiting, the runner waits 30 seconds after each response before sending the next query (14 waits for a 15-case fixture). Set `--request-delay` to change this interval or `0` to disable it. It fails below an 80% pass rate by default. Override the backend, delay, or quality threshold when needed:
+
+```bash
+python3 eval/run_golden_eval.py \
+  --base-url http://localhost:8080 \
+  --request-delay 30 \
+  --minimum-pass-rate 0.90
+```
+
 `test` runs the backend unit suite without Docker or live services. `integrationTest` runs only tests tagged `integration`; these use Testcontainers for PostgreSQL/pgvector and Kafka and require an accessible Docker socket. This task is separate from `localIntegrationTest`, which runs tests tagged `local-integration` against the PostgreSQL database named by `TEST_DB_NAME` (default `findoc-test-db`) and the Kafka broker configured by `KAFKA_BOOTSTRAP_SERVERS`. The local database must already exist before running the local suite:
 
 ```sql
