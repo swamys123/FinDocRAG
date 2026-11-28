@@ -16,11 +16,11 @@ Implemented so far:
 - Tenant-aware JWT authentication with both `tenant_id` and `user_id` claims
 - Protected document APIs for listing, uploading, checking status, and deleting documents
 - Tenant-scoped persistence and seeded demo tenant/user data
-- Text/PDF extraction with PDF page-count persistence and document source handling; chunk-level page numbers are not currently assigned
+- Text/PDF extraction that preserves PDF page text and propagates chunk page numbers and detected section headings into source metadata where available
 - Chunking at up to 512 whitespace-delimited terms with 50-term overlap; counts use whitespace splitting, not a model tokenizer
-- pgvector-backed similarity search using cosine distance (`<=>`) with tenant and document scoping
+- Tenant- and document-scoped hybrid retrieval: cosine-vector (`<=>`) and PostgreSQL English full-text candidates, fused with reciprocal rank fusion (RRF)
 - Kafka ingestion producer/consumer wiring with retry/DLQ handling checks
-- Fixed three-stage agent query flow with intent classification, vector retrieval, and structured citations
+- Fixed classify, hybrid-retrieve, and generate agent query flow with structured citations
 - Tenant-scoped session history and query-trace explanation endpoints, plus a recent-query trace screen in the frontend
 - Tenant-safe document comparison with independent retrieval for each document
 - Optional tenant-scoped HTTP idempotency keys for upload, query, and comparison; tenant-admin replay for failed ingestion jobs
@@ -95,6 +95,39 @@ To run all four backend Gradle test tasks, including the local integration suite
 ```bash
 JAVA_TOOL_OPTIONS="-Dapi.version=1.44" ./gradlew test integrationTest correctnessTest localIntegrationTest --console=plain
 ```
+
+### Run the golden evaluation set
+
+The live golden evaluation is separate from the unit and Testcontainers suites. Start PostgreSQL and Kafka, start the backend, and configure working Gemini and generation-provider credentials before ingesting the sample document. From `findoc-rag/`:
+
+```bash
+./gradlew evalHarness --console=plain
+```
+
+The Gradle task runs `eval/run_golden_eval.py` with `../sample-service-agreement.pdf` and `src/test/resources/eval/sample-service-agreement.golden.json`. The fixture contains 15 edge-focused cases and validates answer facts, forbidden facts, intent, source evidence, and ranking quality. It authenticates as the seeded demo user, uploads the PDF, polls until ingestion is ready, runs every case, and writes timestamped JSON and log files under `build/eval/`.
+
+The default inter-query delay is 30 seconds to reduce provider rate limiting, and the default minimum pass rate is 80%. The runner excludes provider-offline fallback responses from the answer-quality denominator instead of counting provider outages as model failures.
+
+Use direct CLI arguments for a custom run:
+
+```bash
+python3 eval/run_golden_eval.py \
+  --base-url http://localhost:8080 \
+  --request-delay 30 \
+  --retrieval-k 5 \
+  --minimum-pass-rate 0.90
+```
+
+Use `--request-delay 0` to remove the delay. Additional options include `--pdf`, `--fixture`, `--ingestion-timeout`, `--poll-interval`, `--retrieval-k`, `--output`, `--log-file`, and `--log-level`.
+
+Example report and log names:
+
+```text
+build/eval/golden-results-20261126T101828.123456Z.json
+build/eval/golden-eval.log
+```
+
+The report is created with exclusive timestamped naming, so a rerun does not replace prior results. Gemini is required to embed the PDF; generation requires the configured OpenRouter provider or a valid provider-backed alternative. With no generation result or only provider-offline answers, the runner reports no answer-quality pass rate and exits unsuccessfully.
 
 ### Distributed-systems correctness tests
 
@@ -273,7 +306,7 @@ Sample response:
 [
   {
     "documentId": "0e5dc0a9-f855-4b46-a2b9-6f4d88cee0b9",
-    "filename": "sample.txt",
+    "filename": "sample.pdf",
     "fileType": "text/plain",
     "status": "PENDING",
     "chunkCount": 0,
@@ -303,7 +336,7 @@ Sample response:
 }
 ```
 
-The upload endpoint returns HTTP 202 Accepted. The document starts in `PENDING` while a Kafka ingestion job extracts text, stores the PDF page count, splits the extracted text into chunks of up to 512 whitespace-delimited terms with 50-term overlap, creates embeddings, and marks the document `READY`. The chunk count uses whitespace splitting, not a model tokenizer. Page counts are persisted, but the current ingestion path does not assign page numbers to individual chunks, so the source `pageNumber` field can be `null`. Processing failures mark the document `FAILED` after retry handling; a document must be `READY` before it can provide indexed content for queries or comparisons.
+The upload endpoint returns HTTP 202 Accepted. The document starts in `PENDING` while a Kafka ingestion job extracts text, stores the PDF page count, splits the extracted text into chunks of up to 512 whitespace-delimited terms with 50-term overlap, creates embeddings, and marks the document `READY`. The chunk count uses whitespace splitting, not a model tokenizer. PDF text is extracted page-by-page, and chunks carry their page number and a detected section heading where available. Non-PDF text sources may have no page number. Processing failures mark the document `FAILED` after retry handling; a document must be `READY` before it can provide indexed content for queries or comparisons.
 
 ### Check document status
 
@@ -361,7 +394,7 @@ The endpoint returns HTTP 202 when replay is queued or already pending, HTTP 403
 
 Use an omitted `sessionId` for the first question. Save the returned `sessionId` and provide it in a follow-up query.
 
-`query` is required. `documentIds` and `sessionId` are optional: omit `documentIds` for tenant-scoped retrieval across the tenant's indexed documents, and omit `sessionId` to start a new session. Results are limited to the configured `agent.top-k` value, five by default. PDF page counts are stored, but the current ingestion path does not set chunk-level page numbers, so source `pageNumber` values are currently `null`.
+`query` is required. `documentIds` and `sessionId` are optional: omit `documentIds` for tenant-scoped retrieval across the tenant's indexed documents, and omit `sessionId` to start a new session. Results are limited to the configured `agent.top-k` value, five by default. Retrieval combines cosine-vector and PostgreSQL full-text candidate lists using RRF; compound query facets are expanded for lexical search while the original query is embedded. Sources include page and section metadata where available.
 
 Request:
 
@@ -390,7 +423,8 @@ Sample response:
       "filename": "sample.txt",
       "content": "This report highlights liquidity risk and margin pressure.",
       "similarityScore": 0.91,
-      "pageNumber": null
+      "pageNumber": 1,
+      "sectionHeading": "Liquidity Risk"
     }
   ],
   "stepsTaken": [
@@ -519,7 +553,8 @@ Sample response:
       "filename": "agreement-a.txt",
       "content": "Termination requires 30 days written notice.",
       "similarityScore": 0.88,
-      "pageNumber": null
+      "pageNumber": null,
+      "sectionHeading": null
     }
   ],
   "documentBSources": [
@@ -529,7 +564,8 @@ Sample response:
       "filename": "agreement-b.txt",
       "content": "Termination requires 90 days written notice.",
       "similarityScore": 0.86,
-      "pageNumber": null
+      "pageNumber": null,
+      "sectionHeading": null
     }
   ]
 }
@@ -559,7 +595,7 @@ For frontend verification, also confirm that login succeeds, documents can be se
 ## Notes
 
 - This project is intentionally tenant-scoped. Tokens carry both `tenant_id` and `user_id` claims.
-- The current query path is a fixed classify, vector-search, and generation sequence with three recorded trace steps; it is not an iterative tool loop. `agent.max-iterations` is configured as 5 and clamped to at most 5, but is not used to drive this fixed sequence.
+- The current query path is a fixed classify, hybrid-retrieval, and generation sequence with three recorded trace steps; it is not an iterative tool loop. The trace retains the `vector_search` stage name for compatibility and records `method=hybrid_rrf`. `agent.max-iterations` is configured as 5 and clamped to at most 5, but is not used to drive this fixed sequence.
 - OpenRouter generation and comparison fall back to deterministic local responses when the API key is blank, a provider call fails, or its circuit breaker is open. Gemini embedding does not have an equivalent fallback, so ingestion requires a working Gemini key and endpoint.
 - Integration tests that use Testcontainers require a working Docker socket; when the daemon is unavailable, validate the live PostgreSQL/Kafka workflow with separately running local services.
 - The project includes a seeded demo tenant and user, but production deployments should rely on a proper secret manager and database administration workflow.
