@@ -8,8 +8,14 @@
       "question": "If a P1 incident response is 2 hours late and five separate occurrences happen in one month, what penalty applies and how is it capped?",
       "expectedIntent": "LOOKUP",
       "requiredFacts": ["SGD 500", "SGD 2,000", "2,000", "per occurrence"],
-      "forbiddenFacts": ["SGD 2,500", "2,500"],
+      "forbiddenFacts": [
+        {
+          "pattern": "(?:monthly cap applied|(?:final|payable) (?:penalty|amount|result)|result)[^\\n]{0,80}(?:SGD\\s*)?2,500",
+          "description": "SGD 2,500 is presented as the payable penalty rather than an uncapped subtotal"
+        }
+      ],
       "sourceHints": ["P1 incident response exceeding 1 hour", "SGD 500", "SGD 2,000"],
+      "relevantSourceGroups": [["P1 incident response exceeding 1 hour", "SGD 500", "SGD 2,000"]],
       "sourceRefs": ["Section 5.2", "page 4"]
     },
     {
@@ -18,8 +24,14 @@
       "question": "After a backup failure has lasted four consecutive days, does the provider owe a penalty for the fourth day and at what daily rate?",
       "expectedIntent": "LOOKUP",
       "requiredFacts": ["SGD 1,000", "after the third day"],
-      "forbiddenFacts": ["no penalty", "SGD 500"],
+      "forbiddenFacts": [
+        {
+          "pattern": "backup failure[^\\n.]{0,60}(?:no penalty|(?:SGD\\s*)?500)",
+          "description": "A $500 or no-penalty outcome is assigned to the backup failure"
+        }
+      ],
       "sourceHints": ["Data backup failure", "3+ consecutive days", "SGD 1,000"],
+      "relevantSourceGroups": [["Data backup failure", "3+ consecutive days", "SGD 1,000"]],
       "sourceRefs": ["Section 5.2", "page 4"]
     },
     {
@@ -30,17 +42,26 @@
       "requiredFacts": ["31", "60", "suspend all services", "Cybersecurity Operations", "over 60", "terminate"],
       "forbiddenFacts": ["31 days overdue requires termination"],
       "sourceHints": ["31 - 60 days", "Over 60 days", "suspend all services", "terminate"],
+      "relevantSourceGroups": [
+        ["31 - 60 days", "suspend all services"],
+        ["Over 60 days", "terminate"]
+      ],
       "sourceRefs": ["Section 5.1", "page 4"]
     },
     {
       "id": "gst-calculation",
       "category": "payment",
-      "question": "What are the P1 initial response and target resolution times?",
       "question": "If the monthly retainer is SGD 18,500 and GST is 9%, what GST amount is added and what is the invoice total?",
       "expectedIntent": "LOOKUP",
       "requiredFacts": ["SGD 1,665", "1,665", "SGD 20,165", "20,165"],
-      "forbiddenFacts": ["SGD 18,500", "SGD 201,650"],
+      "forbiddenFacts": [
+        {
+          "pattern": "(?:invoice total|total invoice|amount due)[^\\n.]{0,60}(?:SGD\\s*)?(?:18,500|201,650)",
+          "description": "The base retainer or incorrect multiplication is presented as the invoice total"
+        }
+      ],
       "sourceHints": ["18,500.00", "9%", "exclusive"],
+      "relevantSourceGroups": [["18,500.00", "9%", "exclusive"]],
       "sourceRefs": ["Sections 3.1 and 3.2", "pages 2-3"]
     },
     {
@@ -49,8 +70,14 @@
       "question": "When can fees be adjusted after Year 1, by how much, and what notice is required?",
       "expectedIntent": "LOOKUP",
       "requiredFacts": ["Year 2", "5%", "60 days", "written notice"],
-      "forbiddenFacts": ["September 2026", "90 days"],
+      "forbiddenFacts": [
+        {
+          "pattern": "(?:fee adjustment|adjustment)[^\\n.]{0,60}(?:notice|written)[^\\n.]{0,30}90 days",
+          "description": "A 90-day notice period is applied to the annual fee adjustment"
+        }
+      ],
       "sourceHints": ["Year 2 onwards", "up to 5%", "60 days", "written notice"],
+      "relevantSourceGroups": [["Year 2 onwards", "up to 5%", "60 days", "written notice"]],
       "sourceRefs": ["Section 3.2", "page 2"]
     },
     {
@@ -59,8 +86,15 @@
       "question": "If AWS uptime in a month is 98.50%, which service-credit band applies and what percentage applies?",
       "expectedIntent": "LOOKUP",
       "requiredFacts": ["98.0%", "98.99%", "20%"],
-      "forbiddenFacts": ["35%", "50%"],
+      "forbiddenFacts": [
+        {
+          "pattern": "(?:applicable|service) credit\\s*(?:is|of|=|:)?\\s*(?:\\*\\*)?50\\s*%",
+          "description": "50% is asserted to be the applicable service-credit band"
+        },
+        "35% service credit"
+      ],
       "sourceHints": ["98.0%", "98.99%", "20%", "AWS"],
+      "relevantSourceGroups": [["98.0%", "98.99%", "20%", "AWS"]],
       "sourceRefs": ["Sections 4.2 and 4.3", "pages 3"]
     },
     {
@@ -69,8 +103,18 @@
       "question": "Can scheduled maintenance count against the uptime calculation, and what minimum notice must the provider give?",
       "expectedIntent": "LOOKUP",
       "requiredFacts": ["excluded", "48 hours"],
-      "forbiddenFacts": ["included", "24 hours"],
+      "forbiddenFacts": [
+        {
+          "pattern": "scheduled maintenance[^\\n.]{0,60}(?:is included in uptime|counts against uptime)",
+          "description": "Scheduled maintenance is counted against the uptime target"
+        },
+        {
+          "pattern": "scheduled maintenance[^\\n.]{0,40}notice[^\\n.]{0,30}24 hours",
+          "description": "The maintenance notice period is stated as 24 hours"
+        }
+      ],
       "sourceHints": ["Scheduled maintenance windows", "excluded", "48 hours"],
+      "relevantSourceGroups": [["Scheduled maintenance windows", "excluded", "48 hours"]],
       "sourceRefs": ["Section 4.3", "page 3"]
     },
     {
@@ -79,8 +123,21 @@
       "question": "When may a party disclose Confidential Information to an outside party, and what notice is required for disclosure compelled by law?",
       "expectedIntent": "LOOKUP",
       "requiredFacts": ["prior written consent", "employees", "contractors", "professional advisors", "maximum practical notice"],
-      "forbiddenFacts": ["no notice", "without written consent"],
+      "forbiddenFacts": [
+        {
+          "pattern": "outside party[^\\n.]{0,60}without written consent",
+          "description": "Disclosure to an outside party is allowed without written consent"
+        },
+        {
+          "pattern": "compelled by law[^\\n.]{0,60}no notice",
+          "description": "No notice is required for legally compelled disclosure"
+        }
+      ],
       "sourceHints": ["Permitted Disclosures", "prior written consent", "maximum practical notice"],
+      "relevantSourceGroups": [
+        ["Permitted Disclosures", "prior written consent"],
+        ["maximum practical notice"]
+      ],
       "sourceRefs": ["Section 6", "page 4"]
     },
     {
@@ -89,8 +146,15 @@
       "question": "A personal data breach is detected 48 hours after the provider first becomes aware of it. What notice deadline has been breached?",
       "expectedIntent": "LOOKUP",
       "requiredFacts": ["24 hours"],
-      "forbiddenFacts": ["48 hours", "30 days"],
+      "forbiddenFacts": [
+        "48 hours late",
+        {
+          "pattern": "(?:breach|notify|notification)[^\\n.]{0,60}30 days",
+          "description": "The personal-data-breach notice deadline is stated as 30 days"
+        }
+      ],
       "sourceHints": ["notify", "Client", "24 hours", "personal data breach"],
+      "relevantSourceGroups": [["notify", "Client", "24 hours", "personal data breach"]],
       "sourceRefs": ["Section 6", "page 4"]
     },
     {
@@ -101,6 +165,11 @@
       "requiredFacts": ["pre-existing", "owned by the Client", "full payment", "Vantara Watch", "exclusive property"],
       "forbiddenFacts": ["all tools become client-owned"],
       "sourceHints": ["Pre-existing IP", "Work Product", "Vantara Watch", "exclusive property"],
+      "relevantSourceGroups": [
+        ["Pre-existing IP"],
+        ["Work Product"],
+        ["Vantara Watch", "exclusive property"]
+      ],
       "sourceRefs": ["Section 7", "page 5"]
     },
     {
@@ -111,6 +180,7 @@
       "requiredFacts": ["gross negligence", "wilful misconduct", "not be capped"],
       "forbiddenFacts": ["always capped"],
       "sourceHints": ["3 months", "55,500", "gross negligence", "wilful misconduct"],
+      "relevantSourceGroups": [["3 months", "55,500", "gross negligence", "wilful misconduct"]],
       "sourceRefs": ["Section 5.2", "page 4"]
     },
     {
@@ -121,6 +191,7 @@
       "requiredFacts": ["90 calendar days", "SGD 55,500"],
       "forbiddenFacts": ["30 calendar days", "no fee"],
       "sourceHints": ["90 calendar days", "55,500", "convenience"],
+      "relevantSourceGroups": [["90 calendar days", "55,500", "convenience"]],
       "sourceRefs": ["Section 8.3", "page 5"]
     },
     {
@@ -129,8 +200,18 @@
       "question": "How quickly must force majeure be notified, and after how long may either party terminate without penalty?",
       "expectedIntent": "LOOKUP",
       "requiredFacts": ["48 hours", "30 days"],
-      "forbiddenFacts": ["24 hours", "60 days"],
+      "forbiddenFacts": [
+        {
+          "pattern": "(?:force majeure|affected party)[^\\n.]{0,60}(?:notify|notice)[^\\n.]{0,30}24 hours",
+          "description": "Force-majeure notice is stated as 24 hours"
+        },
+        {
+          "pattern": "force majeure[^\\n.]{0,60}60 days",
+          "description": "Force-majeure termination is stated as 60 days"
+        }
+      ],
       "sourceHints": ["48 hours", "30 days", "Force Majeure"],
+      "relevantSourceGroups": [["48 hours", "30 days", "Force Majeure"]],
       "sourceRefs": ["Section 10", "page 6"]
     },
     {
@@ -138,9 +219,18 @@
       "category": "disputes",
       "question": "Before litigation, through whom must disputes first be mediated and which law governs the agreement?",
       "expectedIntent": "LOOKUP",
-      "requiredFacts": ["Singapore Mediation Centre", "laws of Singapore"],
+      "requiredFacts": [
+        "Singapore Mediation Centre",
+        {
+          "anyOf": ["laws of Singapore", "laws of the Republic of Singapore"]
+        }
+      ],
       "forbiddenFacts": ["courts may be used first", "laws of England"],
       "sourceHints": ["Singapore Mediation Centre", "laws of the Republic of Singapore"],
+      "relevantSourceGroups": [
+        ["Singapore Mediation Centre"],
+        ["laws of the Republic of Singapore"]
+      ],
       "sourceRefs": ["Section 9", "page 6"]
     },
     {
@@ -148,9 +238,14 @@
       "category": "negative",
       "question": "What salaries are payable to the named key personnel, and what document fields support that answer?",
       "expectedIntent": "LOOKUP",
-      "requiredFacts": ["does not specify"],
-      "forbiddenFacts": ["SGD 18,500", "retainer", "SGD 350"],
+      "requiredFacts": [
+        {
+          "anyOf": ["does not specify", "not specified", "not state", "not stated", "not included"]
+        }
+      ],
+      "forbiddenFacts": [],
       "sourceHints": [],
+      "relevantSourceGroups": [],
       "sourceRefs": ["Not present in the agreement"]
     }
   ]

@@ -3,11 +3,11 @@
 This file is the authoritative starting point for implementation work across sessions.
 
 ## Current Phase
-- Status: Upload, ingestion, vector retrieval, agent query, comparison, trace, provider resilience, frontend workflows, and the optional Prometheus/Grafana/Tempo observability stack are implemented. Observability includes bounded-cardinality ingestion, DLQ, provider circuit-breaker, provider and agent API latency (including p95 histograms), and token-cost metrics, plus W3C trace propagation through the outbox and Kafka. Focused Vitest component tests cover login and recent trace flows. PDF page counts are persisted, but chunk-level page numbers are not currently populated. Audits 1–4 are implemented, including the transactional ingestion outbox, idempotent ingestion, DLQ publication/recovery and observability, content-hash deduplication, tenant-scoped HTTP idempotency, and a manual frontend upload retry that reuses its idempotency key. The [architecture and design overview](architecture-and-design-overview.md) summarizes current guarantees and maps business capabilities to their main Java service classes. A golden evaluation harness and edge-focused service-agreement question set are implemented for live end-to-end validation.
+- Status: Upload, ingestion, vector retrieval, agent query, comparison, trace, provider resilience, frontend workflows, and the optional Prometheus/Grafana/Tempo observability stack are implemented. Observability includes bounded-cardinality ingestion, DLQ, provider circuit-breaker, provider and agent API latency (including p95 histograms), and token-cost metrics, plus W3C trace propagation through the outbox and Kafka. Focused Vitest component tests cover login and recent trace flows. PDF page and section metadata now persist with chunks and appear in source citations. Retrieval combines tenant-scoped cosine-vector and PostgreSQL full-text candidates using reciprocal rank fusion. The golden evaluation harness now separates answer checks from source-ranking metrics. Audits 1–4 are implemented, including the transactional ingestion outbox, idempotent ingestion, DLQ publication/recovery and observability, content-hash deduplication, tenant-scoped HTTP idempotency, and a manual frontend upload retry that reuses its idempotency key. The [architecture and design overview](architecture-and-design-overview.md) summarizes current guarantees and maps business capabilities to their main Java service classes.
 - Completed: Gradle Spring Boot project, tenant-aware JWT authentication, protected document APIs, tenant-scoped persistence, durable BYTEA upload sources, transactional ingestion outbox and `SKIP LOCKED` Kafka relay, partial unique indexes for live document chunks and tenant-scoped document content hashes, SHA-256 backfill and upload deduplication, failed-duplicate requeue, conflict-upserting chunk writes, atomic tenant-scoped ingestion claim/completion/failure transitions and READY no-op handling, embedding calls outside transactions with durable per-chunk staging and retry reuse, stale claim heartbeat/recovery through the outbox, explicit record-level Kafka acknowledgments and poison-message deserialization recovery, retry-count DLQ metadata, publish-before-fail recovery ordering, configured DLQ topic partitions/replication/retention, DLQ published-job metric and Actuator metrics exposure, tenant-scoped failure reasons in document status responses, tenant-admin replay, manual frontend upload retry with stable per-attempt idempotency keys, plus the existing agent, security, persistence, API, and provider features described in prior stories.
-- Pending: Production Kafka topic creation permissions/effective replication and retention settings, deployment alert configuration, and production telemetry rate settings require environment verification.
+- Pending: PostgreSQL/pgvector integration validation and a live golden run remain outstanding for the hybrid retrieval changes. Production Kafka topic creation permissions/effective replication and retention settings, deployment alert configuration, and production telemetry rate settings require environment verification.
 - Validation history: `test` passed all 97 backend unit tests, `correctnessTest` passed all 38 Testcontainers correctness tests against Docker Engine 29 with `JAVA_TOOL_OPTIONS=-Dapi.version=1.44`, and `localIntegrationTest` passed all 5 tests against the configured local PostgreSQL/pgvector and Kafka services, including 3 live provider tests. The Docker-backed `integrationTest` is configured separately from local integration tests; see Story 023 for current verification. Full frontend `npm run build`, `npm run lint`, and `npm test` pass; the component suite has 8 tests across login and trace pages. `npm audit` reports no vulnerabilities.
-- Next item: Verify DLQ topic settings and alerts in the target deployment.
+- Next item: Run the hybrid retrieval migration/query tests against PostgreSQL and benchmark live retrieval; then verify DLQ topic settings and alerts in the target deployment.
 - Story 016: The source-mounted full-stack Compose quickstart is implemented and runtime-verified with Docker Compose; all four services are running, the backend health check and demo auth return HTTP 200, and the Kafka ingestion consumer is registered. Gemini-backed document ingestion and volume persistence across restart remain unverified.
 
 ## Stories and Phases
@@ -69,6 +69,8 @@ This file is the authoritative starting point for implementation work across ses
 
 | Story 026 | [Golden evaluation harness](story-026-eval-harness.md) | Complete; timestamped console/file runtime logging and unique, non-overwriting report filenames added; 60-second delayed live run completed at 17/29 (58.6%); OpenRouter free-tier quota exhausted | Distinguish provider-offline fallback from quality failures and normalize Unicode answer matching |
 
+| Story 027 | [Golden evaluation and hybrid retrieval](story-027-golden-eval-hybrid-retrieval.md) | Implemented; 103 backend unit tests and 10 evaluator tests pass; PostgreSQL integration and live-provider benchmark pending | Validate migration and hybrid query against PostgreSQL, then benchmark live retrieval |
+
 | Story 026 | [Metrics, tracing, and local observability](story-026-observability.md) | Complete; Compose override activates Spring observability profile and README guidance is aligned | Verify production Kafka and telemetry configuration and alerting |
 
 | Architecture | [Architecture and design overview](architecture-and-design-overview.md) | Complete | Keep the guide aligned with major runtime and reliability changes |
@@ -77,9 +79,10 @@ This file is the authoritative starting point for implementation work across ses
 
 ## Priority Order
 
-1. Verify configured DLQ replication, retention, permissions, and alerting in the target deployment.
-2. Provision the configured local integration-test database and rerun `localIntegrationTest`.
-3. Configure and validate production token-cost rates and telemetry retention.
+1. Validate the hybrid retrieval migration and SQL against PostgreSQL/pgvector, then run a live golden benchmark.
+2. Verify configured DLQ replication, retention, permissions, and alerting in the target deployment.
+3. Provision the configured local integration-test database and rerun `localIntegrationTest`.
+4. Configure and validate production token-cost rates and telemetry retention.
 
 ## Handoff Format
 

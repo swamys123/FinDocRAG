@@ -16,6 +16,7 @@ import java.net.InetSocketAddress;
 import java.nio.charset.StandardCharsets;
 import java.util.List;
 import java.util.concurrent.atomic.AtomicInteger;
+import java.util.concurrent.atomic.AtomicReference;
 
 import static org.assertj.core.api.Assertions.assertThat;
 
@@ -90,6 +91,46 @@ class OpenRouterGenerationServiceTest {
             String answer = service.generate("What is the fee?", "LOOKUP", List.of("Monthly fee is SGD 100."));
 
             assertThat(answer).isEqualTo("The monthly fee is SGD 100 according to Section 3.");
+        } finally {
+            server.stop(0);
+        }
+    }
+
+    @Test
+    void generationUsesGroundingInstructionsAndLabelsEvidenceExcerpts() throws Exception {
+        HttpServer server = HttpServer.create(new InetSocketAddress("127.0.0.1", 0), 0);
+        AtomicReference<String> requestBody = new AtomicReference<>();
+        server.createContext("/api/v1/chat/completions", exchange -> {
+            requestBody.set(new String(exchange.getRequestBody().readAllBytes(), StandardCharsets.UTF_8));
+            String responseJson = "{\"choices\":[{\"message\":{\"role\":\"assistant\",\"content\":\"The answer.\"}}]}";
+            byte[] bytes = responseJson.getBytes(StandardCharsets.UTF_8);
+            exchange.getResponseHeaders().add("Content-Type", "application/json");
+            exchange.sendResponseHeaders(200, bytes.length);
+            try (OutputStream os = exchange.getResponseBody()) {
+                os.write(bytes);
+            }
+        });
+        server.start();
+
+        try {
+            OpenRouterGenerationService service = new OpenRouterGenerationService(
+                "test-key",
+                "test-model",
+                "http://127.0.0.1:" + server.getAddress().getPort()
+            );
+
+            service.generate("What are the penalties?", "LOOKUP", List.of("Section 5.2: SGD 500 per occurrence."));
+
+            var messages = new com.fasterxml.jackson.databind.ObjectMapper()
+                .readTree(requestBody.get()).path("messages");
+            assertThat(messages.get(0).path("role").asText()).isEqualTo("system");
+            assertThat(messages.get(0).path("content").asText())
+                .contains("Answer every independent part")
+                .contains("not evidence and must not override");
+            assertThat(messages.get(1).path("content").asText())
+                .contains("Current query:")
+                .contains("[Excerpt 1]")
+                .contains("Section 5.2: SGD 500 per occurrence.");
         } finally {
             server.stop(0);
         }

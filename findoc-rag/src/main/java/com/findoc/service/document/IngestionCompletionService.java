@@ -29,7 +29,7 @@ public class IngestionCompletionService {
         for (IngestionProgressRepository.StagedChunk chunk : chunks) {
             int affectedRows = chunkRepository.upsertLiveChunk(
                 job.documentId(), job.tenantId(), chunk.chunkIndex(), chunk.content(), chunk.tokenCount(),
-                chunk.embedding());
+                chunk.embedding(), chunk.metadata());
             if (affectedRows != 1) {
                 throw new IllegalStateException("Document was deleted or is outside tenant scope during ingestion");
             }

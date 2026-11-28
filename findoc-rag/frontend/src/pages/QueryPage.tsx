@@ -86,6 +86,7 @@ export function QueryPage() {
                       <span>
                         {source.filename}
                         {source.pageNumber != null ? ` (page ${source.pageNumber})` : ''}
+                        {source.sectionHeading ? ` · ${source.sectionHeading}` : ''}
                       </span>
                       <span>{(source.similarityScore * 100).toFixed(0)}% match</span>
                     </div>

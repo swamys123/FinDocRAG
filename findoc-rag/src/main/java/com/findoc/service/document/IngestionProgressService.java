@@ -24,7 +24,14 @@ public class IngestionProgressService {
     @Transactional(propagation = Propagation.REQUIRES_NEW)
     public void save(UUID documentId, UUID tenantId, int chunkIndex, String content,
                      int tokenCount, String embedding) {
-        if (progressRepository.saveChunk(documentId, tenantId, chunkIndex, content, tokenCount, embedding) != 1) {
+        save(documentId, tenantId, chunkIndex, content, tokenCount, embedding, null);
+    }
+
+    @Transactional(propagation = Propagation.REQUIRES_NEW)
+    public void save(UUID documentId, UUID tenantId, int chunkIndex, String content,
+                     int tokenCount, String embedding, String metadata) {
+        if (progressRepository.saveChunk(
+                documentId, tenantId, chunkIndex, content, tokenCount, embedding, metadata) != 1) {
             throw new IllegalStateException("Document is no longer PROCESSING");
         }
     }

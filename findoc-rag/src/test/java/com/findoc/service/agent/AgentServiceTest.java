@@ -77,9 +77,10 @@ class AgentServiceTest {
         DocumentChunk chunk = new DocumentChunk(document, tenant, 0, "The merger creates quarterly compliance obligations.");
         setId(chunk, UUID.randomUUID());
         chunk.setEmbedding(new float[768]);
-        chunk.setMetadata("{\"pageNumber\": 1}");
+        chunk.setMetadata("{\"pageNumber\": 1, \"sectionHeading\": \"Section 5.2\"}");
         when(embeddingService.embed(any(String.class))).thenReturn(new float[768]);
-        when(chunkRepository.searchSimilar(any(float[].class), any(UUID.class), any(Integer.class))).thenReturn(List.of(chunk));
+        when(chunkRepository.searchHybrid(any(String.class), any(float[].class), any(UUID.class),
+            any(Integer.class), any(Integer.class))).thenReturn(List.of(chunk));
         when(userRepository.findByIdAndTenantIdAndDeletedAtIsNull(userId, tenantId)).thenReturn(java.util.Optional.of(user));
         when(sessionRepository.save(any())).thenAnswer(invocation -> {
             Object value = invocation.getArgument(0);
@@ -104,10 +105,19 @@ class AgentServiceTest {
             assertThat(source.documentId()).isEqualTo(document.getId());
             assertThat(source.filename()).isEqualTo("compliance.txt");
             assertThat(source.pageNumber()).isEqualTo(1);
+            assertThat(source.sectionHeading()).isEqualTo("Section 5.2");
         });
         verify(messageRepository, org.mockito.Mockito.times(2)).save(any());
         verify(traceRepository).save(any());
         verify(traceRepository).save(org.mockito.ArgumentMatchers.argThat(trace -> trace.getSteps().startsWith("[")));
+        verify(chunkRepository).searchHybrid(
+            eq("Summarise the compliance obligations"), any(float[].class), eq(tenantId), eq(20), eq(5));
+        verify(generationService).generate(
+            eq("Summarise the compliance obligations"),
+            eq("SUMMARISE"),
+            org.mockito.ArgumentMatchers.argThat(sources ->
+                sources.size() == 1 && sources.get(0).startsWith("[Section 5.2 | page 1]")),
+            any(List.class));
     }
 
     @Test
@@ -189,7 +199,8 @@ class AgentServiceTest {
             .toList();
         TenantContext.set(tenantId, userId);
         when(embeddingService.embed(any(String.class))).thenReturn(new float[768]);
-        when(chunkRepository.searchSimilar(any(float[].class), any(UUID.class), any(Integer.class))).thenReturn(List.of());
+        when(chunkRepository.searchHybrid(any(String.class), any(float[].class), any(UUID.class),
+            any(Integer.class), any(Integer.class))).thenReturn(List.of());
         when(userRepository.findByIdAndTenantIdAndDeletedAtIsNull(userId, tenantId)).thenReturn(java.util.Optional.of(user));
         when(sessionRepository.findByIdAndTenantIdAndUserIdAndDeletedAtIsNull(sessionId, tenantId, userId)).thenReturn(java.util.Optional.of(session));
         when(messageRepository.findBySessionIdAndTenantIdAndUserIdOrderByCreatedAtAsc(sessionId, tenantId, userId)).thenReturn(history);
@@ -217,7 +228,8 @@ class AgentServiceTest {
         User user = new User(tenant, "demo@findoc.local", "demo@findoc.local", "hash");
         TenantContext.set(tenantId, userId);
         when(embeddingService.embed(any(String.class))).thenReturn(new float[768]);
-        when(chunkRepository.searchSimilar(any(float[].class), any(UUID.class), any(Integer.class))).thenReturn(List.of());
+        when(chunkRepository.searchHybrid(any(String.class), any(float[].class), any(UUID.class),
+            any(Integer.class), any(Integer.class))).thenReturn(List.of());
         when(userRepository.findByIdAndTenantIdAndDeletedAtIsNull(userId, tenantId)).thenReturn(java.util.Optional.of(user));
         when(sessionRepository.findByIdAndTenantIdAndUserIdAndDeletedAtIsNull(sessionId, tenantId, userId)).thenReturn(java.util.Optional.empty());
 
