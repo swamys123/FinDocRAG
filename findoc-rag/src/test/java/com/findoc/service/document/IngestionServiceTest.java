@@ -54,15 +54,23 @@ class IngestionServiceTest {
         when(sourceRepository.findByDocumentIdAndTenantId(documentId, tenantId)).thenReturn(Optional.of(source));
         when(source.getContent()).thenReturn(new byte[] {1});
         when(textExtractor.extract("application/pdf", new byte[] {1}))
-            .thenReturn(new DocumentTextExtractor.Extraction("alpha beta", 4));
-        when(chunkingService.chunk("alpha beta")).thenReturn(List.of("alpha", "beta"));
+            .thenReturn(new DocumentTextExtractor.Extraction("alpha beta", 4,
+                List.of(new DocumentTextExtractor.PageText(4, "Section 1 - Summary\nalpha beta"))));
+        when(chunkingService.chunkPages(any()))
+            .thenReturn(List.of(
+                new ChunkingService.Chunk("alpha", 4, "Section 1 - Summary"),
+                new ChunkingService.Chunk("beta", 4, "Section 1 - Summary")));
         when(embeddingService.embed(any(String.class))).thenReturn(new float[] {0.0f});
 
         service.ingest(job);
 
         verify(ingestionClaimService).claim(documentId, tenantId);
-        verify(ingestionProgressService).save(documentId, tenantId, 0, "alpha", 1, "[0.0]");
-        verify(ingestionProgressService).save(documentId, tenantId, 1, "beta", 1, "[0.0]");
+        verify(ingestionProgressService).save(
+            documentId, tenantId, 0, "alpha", 1, "[0.0]",
+            "{\"pageNumber\":4,\"sectionHeading\":\"Section 1 - Summary\"}");
+        verify(ingestionProgressService).save(
+            documentId, tenantId, 1, "beta", 1, "[0.0]",
+            "{\"pageNumber\":4,\"sectionHeading\":\"Section 1 - Summary\"}");
         verify(ingestionCompletionService).complete(org.mockito.ArgumentMatchers.eq(job), any(), org.mockito.ArgumentMatchers.eq(4));
     }
 
@@ -142,7 +150,8 @@ class IngestionServiceTest {
         when(source.getContent()).thenReturn(new byte[] {1});
         when(textExtractor.extract("text/plain", new byte[] {1}))
             .thenReturn(new DocumentTextExtractor.Extraction("alpha", null));
-        when(chunkingService.chunk("alpha")).thenReturn(List.of("alpha"));
+        when(chunkingService.chunkWithMetadata("alpha"))
+            .thenReturn(List.of(new ChunkingService.Chunk("alpha", null, null)));
         doThrow(new IllegalStateException("embedding unavailable")).when(embeddingService).embed("alpha");
 
         assertThatThrownBy(() -> service.ingest(job))
@@ -174,7 +183,10 @@ class IngestionServiceTest {
         when(source.getContent()).thenReturn(new byte[] {1});
         when(textExtractor.extract("application/pdf", new byte[] {1}))
             .thenReturn(new DocumentTextExtractor.Extraction("alpha beta", 1));
-        when(chunkingService.chunk("alpha beta")).thenReturn(List.of("alpha", "beta"));
+        when(chunkingService.chunkWithMetadata("alpha beta"))
+            .thenReturn(List.of(
+                new ChunkingService.Chunk("alpha", null, null),
+                new ChunkingService.Chunk("beta", null, null)));
 
         float[] alphaEmbedding = new float[] {0.1f, 0.2f, 0.3f};
         float[] betaEmbedding = new float[] {0.4f, 0.5f, 0.6f};
@@ -183,8 +195,8 @@ class IngestionServiceTest {
 
         service.ingest(job);
 
-        verify(ingestionProgressService).save(documentId, tenantId, 0, "alpha", 1, "[0.1,0.2,0.3]");
-        verify(ingestionProgressService).save(documentId, tenantId, 1, "beta", 1, "[0.4,0.5,0.6]");
+        verify(ingestionProgressService).save(documentId, tenantId, 0, "alpha", 1, "[0.1,0.2,0.3]", null);
+        verify(ingestionProgressService).save(documentId, tenantId, 1, "beta", 1, "[0.4,0.5,0.6]", null);
         verify(ingestionCompletionService).complete(
             org.mockito.ArgumentMatchers.eq(job),
             org.mockito.ArgumentMatchers.argThat(chunks -> chunks.size() == 2

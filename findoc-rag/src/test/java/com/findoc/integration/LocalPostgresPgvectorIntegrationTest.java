@@ -55,18 +55,36 @@ class LocalPostgresPgvectorIntegrationTest {
         firstChunk.setEmbedding(firstEmbedding);
         chunkRepository.saveAndFlush(firstChunk);
 
-        DocumentChunk secondChunk = new DocumentChunk(secondDocument, secondTenant, 0, "second tenant content");
+        DocumentChunk secondChunk = new DocumentChunk(secondDocument, secondTenant, 0,
+            "rare retention clause belongs to another tenant");
         secondChunk.setEmbedding(embeddingWithValue(0.0f));
         chunkRepository.saveAndFlush(secondChunk);
+
+        DocumentChunk lexicalChunk = new DocumentChunk(firstDocument, firstTenant, 1,
+            "rare retention clause in the agreement");
+        lexicalChunk.setEmbedding(embeddingWithValue(0.5f));
+        chunkRepository.saveAndFlush(lexicalChunk);
 
         assertThat(chunkRepository.searchSimilar(firstEmbedding, firstTenant.getId(), 10))
             .extracting(DocumentChunk::getContent)
             .containsExactly("first tenant content");
 
+        assertThat(chunkRepository.searchHybrid(
+            "rare retention clause", firstEmbedding, firstTenant.getId(), 10, 1))
+            .extracting(DocumentChunk::getContent)
+            .containsExactly("rare retention clause in the agreement");
+        assertThat(chunkRepository.searchHybridInDocuments(
+            "rare retention clause", firstEmbedding, firstTenant.getId(),
+            java.util.List.of(firstDocument.getId()), 10, 1))
+            .extracting(DocumentChunk::getContent)
+            .containsExactly("rare retention clause in the agreement");
+
         firstChunk.markDeleted();
         chunkRepository.saveAndFlush(firstChunk);
 
-        assertThat(chunkRepository.searchSimilar(firstEmbedding, firstTenant.getId(), 10)).isEmpty();
+        assertThat(chunkRepository.searchSimilar(firstEmbedding, firstTenant.getId(), 10))
+            .extracting(DocumentChunk::getContent)
+            .containsExactly("rare retention clause in the agreement");
     }
 
     private static float[] embeddingWithValue(float value) {

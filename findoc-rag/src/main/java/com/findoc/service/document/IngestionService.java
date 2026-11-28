@@ -1,5 +1,7 @@
 package com.findoc.service.document;
 
+import com.fasterxml.jackson.databind.ObjectMapper;
+import com.fasterxml.jackson.databind.node.ObjectNode;
 import com.findoc.entity.Document;
 import com.findoc.messaging.IngestionJob;
 import com.findoc.repository.DocumentRepository;
@@ -25,6 +27,7 @@ public class IngestionService {
     private final IngestionClaimService ingestionClaimService;
     private final IngestionProgressService ingestionProgressService;
     private final IngestionCompletionService ingestionCompletionService;
+    private final ObjectMapper objectMapper = new ObjectMapper();
 
     public IngestionService(DocumentRepository documentRepository,
                             DocumentSourceRepository sourceRepository,
@@ -66,7 +69,9 @@ public class IngestionService {
             if (extraction.text() == null || extraction.text().isBlank()) {
                 throw new IllegalArgumentException("Document contains no extractable text");
             }
-            var chunks = chunkingService.chunk(extraction.text());
+            List<ChunkingService.Chunk> chunks = extraction.pages().isEmpty()
+                ? chunkingService.chunkWithMetadata(extraction.text())
+                : chunkingService.chunkPages(extraction.pages());
             if (chunks.isEmpty()) {
                 throw new IllegalArgumentException("Document produced no chunks");
             }
@@ -78,17 +83,27 @@ public class IngestionService {
 
             List<IngestionProgressRepository.StagedChunk> preparedChunks = new ArrayList<>(chunks.size());
             for (int index = 0; index < chunks.size(); index++) {
-                String content = chunks.get(index);
+                ChunkingService.Chunk chunk = chunks.get(index);
+                String content = chunk.content();
+                String metadata = metadataJson(chunk);
                 int tokenCount = content.split("\\s+").length;
                 IngestionProgressRepository.StagedChunk stagedChunk = stagedChunks.get(index);
                 if (stagedChunk != null && stagedChunk.content().equals(content)) {
+                    if (!java.util.Objects.equals(stagedChunk.metadata(), metadata)) {
+                        ingestionProgressService.save(job.documentId(), job.tenantId(), index, content,
+                            tokenCount, stagedChunk.embedding(), metadata);
+                        stagedChunk = new IngestionProgressRepository.StagedChunk(
+                            index, content, tokenCount, stagedChunk.embedding(), metadata);
+                    }
                     preparedChunks.add(stagedChunk);
                     continue;
                 }
 
                 String embedding = vectorLiteral(embeddingService.embed(content));
-                ingestionProgressService.save(job.documentId(), job.tenantId(), index, content, tokenCount, embedding);
-                preparedChunks.add(new IngestionProgressRepository.StagedChunk(index, content, tokenCount, embedding));
+                ingestionProgressService.save(
+                    job.documentId(), job.tenantId(), index, content, tokenCount, embedding, metadata);
+                preparedChunks.add(new IngestionProgressRepository.StagedChunk(
+                    index, content, tokenCount, embedding, metadata));
             }
             ingestionCompletionService.complete(job, preparedChunks, extraction.pageCount());
         } catch (Exception failure) {
@@ -121,5 +136,16 @@ public class IngestionService {
             values.add(Float.toString(value));
         }
         return values.toString();
+    }
+
+    private String metadataJson(ChunkingService.Chunk chunk) {
+        ObjectNode metadata = objectMapper.createObjectNode();
+        if (chunk.pageNumber() != null) {
+            metadata.put("pageNumber", chunk.pageNumber());
+        }
+        if (chunk.sectionHeading() != null) {
+            metadata.put("sectionHeading", chunk.sectionHeading());
+        }
+        return metadata.isEmpty() ? null : metadata.toString();
     }
 }

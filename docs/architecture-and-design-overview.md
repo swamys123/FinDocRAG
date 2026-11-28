@@ -16,7 +16,7 @@ flowchart LR
     ING -->|source, staged embeddings, chunks, status| DB
     ING --> GEM[Gemini embeddings]
     API -->|query embedding| GEM
-    API -->|cosine search| DB
+    API -->|hybrid vector + full-text search| DB
     API -->|grounded prompt| OR[OpenRouter generation]
     API -->|session and trace persistence| DB
     K -->|retries exhausted| DLQ[Kafka dead-letter topic]
@@ -47,7 +47,7 @@ The controllers adapt HTTP requests to service operations; the services below ow
 | Document lifecycle | [`DocumentService`](../findoc-rag/src/main/java/com/findoc/service/document/DocumentService.java) | Validate uploads, deduplicate tenant-owned content, persist document/source state, enqueue ingestion, and implement status, download, listing, and soft deletion. |
 | Ingestion orchestration | [`IngestionService`](../findoc-rag/src/main/java/com/findoc/service/document/IngestionService.java), [`ChunkingService`](../findoc-rag/src/main/java/com/findoc/service/document/ChunkingService.java), [`DocumentTextExtractor`](../findoc-rag/src/main/java/com/findoc/service/document/DocumentTextExtractor.java), [`PdfExtractionService`](../findoc-rag/src/main/java/com/findoc/service/document/PdfExtractionService.java) | Claim and process jobs; extract text, chunk it, stage embeddings, and coordinate completion. The claim, progress, and completion services isolate short transactional state changes. |
 | Ingestion state and recovery | [`IngestionClaimService`](../findoc-rag/src/main/java/com/findoc/service/document/IngestionClaimService.java), [`IngestionProgressService`](../findoc-rag/src/main/java/com/findoc/service/document/IngestionProgressService.java), [`IngestionCompletionService`](../findoc-rag/src/main/java/com/findoc/service/document/IngestionCompletionService.java), [`StaleIngestionRecoveryService`](../findoc-rag/src/main/java/com/findoc/service/document/StaleIngestionRecoveryService.java) | Apply conditional claims/failure transitions, persist retryable embedding progress, finalize chunks and READY state, and requeue expired processing claims. |
-| Agent query and comparison | [`AgentService`](../findoc-rag/src/main/java/com/findoc/service/agent/AgentService.java), [`IntentClassifier`](../findoc-rag/src/main/java/com/findoc/service/agent/IntentClassifier.java) | Classify intent, retrieve tenant-scoped evidence, coordinate session context and generation, persist messages/traces, and compare two documents using separate evidence retrieval. |
+| Agent query and comparison | [`AgentService`](../findoc-rag/src/main/java/com/findoc/service/agent/AgentService.java), [`IntentClassifier`](../findoc-rag/src/main/java/com/findoc/service/agent/IntentClassifier.java), [`QueryFacetExtractor`](../findoc-rag/src/main/java/com/findoc/service/agent/QueryFacetExtractor.java) | Classify intent, expand compound queries for lexical retrieval, retrieve tenant-scoped hybrid evidence, coordinate session context and generation, persist messages/traces, and compare two documents using separate evidence retrieval. |
 | Embedding provider | [`EmbeddingService`](../findoc-rag/src/main/java/com/findoc/service/embedding/EmbeddingService.java), [`GeminiEmbeddingService`](../findoc-rag/src/main/java/com/findoc/service/embedding/GeminiEmbeddingService.java) | Define the embedding boundary and call Gemini for document/query vectors. |
 | Answer generation and provider resilience | [`OpenRouterGenerationService`](../findoc-rag/src/main/java/com/findoc/service/agent/OpenRouterGenerationService.java), [`ProviderCircuitBreaker`](../findoc-rag/src/main/java/com/findoc/service/ProviderCircuitBreaker.java) | Call OpenRouter for grounded answers/comparisons and fall back to local generation when live generation is unavailable. The circuit breaker guards provider calls. |
 | Request idempotency | [`IdempotencyExecutor`](../findoc-rag/src/main/java/com/findoc/service/idempotency/IdempotencyExecutor.java), [`RequestFingerprint`](../findoc-rag/src/main/java/com/findoc/service/idempotency/RequestFingerprint.java) | Reserve tenant-scoped keys, compare request fingerprints, persist the original response with the operation, and replay it on a matching retry. |
@@ -126,13 +126,14 @@ The code configures DLQ topic partition, replication, and retention values, but 
 The query endpoint follows a fixed pipeline rather than an open-ended autonomous tool loop:
 
 1. A deterministic, rule-based classifier assigns `LOOKUP`, `COMPARE`, `SUMMARISE`, or `REPORT`.
-2. Gemini embeds the query. A parameterized PostgreSQL/pgvector query ranks chunks with cosine distance (`<=>`), filters by tenant, soft-deleted state, and optionally the selected document IDs, and returns a bounded top-K (default 5).
-3. When continuing an existing session, the service uses up to 10 recent messages from the authenticated user's tenant-scoped session as generation context, then asks the generation service to answer using the retrieved passages.
-4. The service persists user/assistant messages and a structured query trace, then returns citations/sources with the response.
+2. Gemini embeds the original query. For lexical retrieval, `QueryFacetExtractor` expands compound questions into OR-separated facets while retaining the original query.
+3. Parameterized PostgreSQL queries independently rank tenant-scoped cosine-vector candidates (`<=>`) and English full-text candidates (`websearch_to_tsquery`/`ts_rank_cd`), then fuse ranks using reciprocal rank fusion with constant 60. Each branch retrieves at most `max(topK, 20)` candidates; the merged results are limited to top-K (default 5). Both branches enforce tenant, live-document/chunk, and optional document-scope filters.
+4. When continuing an existing session, the service uses up to 10 recent messages from the authenticated user's tenant-scoped session as generation context, then asks the generation service to answer using the retrieved passages. PDF source chunks include page numbers and detected section headings where available.
+5. The service persists user/assistant messages and a structured query trace, then returns citations/sources with the response. The trace stage retains the name `vector_search` and includes `method=hybrid_rrf`; the source cosine-similarity display is not the RRF ranking score.
 
 Comparison validates two distinct, ready documents and retrieves evidence independently for each document before generating the comparison. This avoids one document's chunks crowding out the other's evidence. Query traces record stage names, bounded inputs/outputs, and timings for later explanation.
 
-The [vector retrieval strategy](./vector-search-and-retrieval-strategy.md) documents the query shape, index, and retrieval details. It is an implementation-specific companion to this overview.
+The [vector retrieval strategy](./vector-search-and-retrieval-strategy.md) documents the candidate sources, query expansion, RRF details, indexes, latest golden-set metrics, and benchmark-led next steps.
 
 ## Other implemented design patterns
 
@@ -160,7 +161,7 @@ Idempotency does not cover every API. Its supported writes are upload, query, an
 | Chunk publication | Final live chunk refresh and `READY` transition commit together | Embedding staging consumes storage during retries; a cleanup policy for permanently stranded staging data is a separate operational concern. |
 | Agent generation | Provider timeouts/circuit breakers and local generation fallback keep a generation response path available | Local fallback is a bounded summary, not equivalent to a live model answer; embeddings still require the embedding provider. |
 | Tenant boundary | Authenticated identities and tenant predicates constrain application access | Correctness depends on maintaining tenant predicates in future repository and service paths. |
-| Query citations | Retrieved chunks are returned as sources | PDF page counts are persisted, but chunk-level page numbers are not currently populated. |
+| Query citations | Retrieved chunks are returned as sources with PDF page and detected section labels where available | Page/heading detection depends on extracted PDF text and heading formatting; plain-text documents may not have page numbers. |
 
 ## Operational and review notes
 

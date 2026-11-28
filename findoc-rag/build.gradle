@@ -116,3 +116,15 @@ tasks.register('localIntegrationTest', Test) {
     testClassesDirs = sourceSets.test.output.classesDirs
     classpath = sourceSets.test.runtimeClasspath
 }
+
+tasks.register('evalHarness', Exec) {
+    description = 'Runs the golden question set against a live FinDocRAG backend.'
+    group = 'verification'
+    workingDir = projectDir
+    environment localEnvironment
+    commandLine 'python3',
+        'eval/run_golden_eval.py',
+        '--pdf', '../sample-service-agreement.pdf',
+        '--fixture', 'src/test/resources/eval/sample-service-agreement.golden.json',
+        '--output', 'build/eval/golden-results.json'
+}

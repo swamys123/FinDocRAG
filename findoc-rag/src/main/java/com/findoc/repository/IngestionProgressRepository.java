@@ -16,7 +16,7 @@ public class IngestionProgressRepository {
 
     public List<StagedChunk> findChunks(UUID documentId, UUID tenantId) {
         return jdbcTemplate.query("""
-            select chunk_index, content, token_count, embedding::text
+            select chunk_index, content, token_count, embedding::text, metadata::text
             from ingestion_chunk_embeddings
             where document_id = ? and tenant_id = ?
             order by chunk_index
@@ -24,11 +24,12 @@ public class IngestionProgressRepository {
                 resultSet.getInt("chunk_index"),
                 resultSet.getString("content"),
                 resultSet.getInt("token_count"),
-                resultSet.getString("embedding")), documentId, tenantId);
+                resultSet.getString("embedding"),
+                resultSet.getString("metadata")), documentId, tenantId);
     }
 
     public int saveChunk(UUID documentId, UUID tenantId, int chunkIndex, String content,
-                         int tokenCount, String embedding) {
+                         int tokenCount, String embedding, String metadata) {
         int touched = jdbcTemplate.update("""
             update documents set updated_at = current_timestamp
             where id = ? and tenant_id = ? and deleted_at is null and status = 'PROCESSING'
@@ -38,14 +39,15 @@ public class IngestionProgressRepository {
         }
         return jdbcTemplate.update("""
             insert into ingestion_chunk_embeddings
-                (document_id, tenant_id, chunk_index, content, token_count, embedding)
-            select d.id, d.tenant_id, ?, ?, ?, cast(? as vector)
+                (document_id, tenant_id, chunk_index, content, token_count, embedding, metadata)
+            select d.id, d.tenant_id, ?, ?, ?, cast(? as vector), cast(? as jsonb)
             from documents d
             where d.id = ? and d.tenant_id = ? and d.deleted_at is null and d.status = 'PROCESSING'
             on conflict (document_id, tenant_id, chunk_index)
             do update set content = excluded.content, token_count = excluded.token_count,
-                          embedding = excluded.embedding, updated_at = current_timestamp
-            """, chunkIndex, content, tokenCount, embedding, documentId, tenantId);
+                          embedding = excluded.embedding, metadata = excluded.metadata,
+                          updated_at = current_timestamp
+            """, chunkIndex, content, tokenCount, embedding, metadata, documentId, tenantId);
     }
 
     public int deleteChunks(UUID documentId, UUID tenantId) {
@@ -54,5 +56,9 @@ public class IngestionProgressRepository {
             documentId, tenantId);
     }
 
-    public record StagedChunk(int chunkIndex, String content, int tokenCount, String embedding) {}
+    public record StagedChunk(int chunkIndex, String content, int tokenCount, String embedding, String metadata) {
+        public StagedChunk(int chunkIndex, String content, int tokenCount, String embedding) {
+            this(chunkIndex, content, tokenCount, embedding, null);
+        }
+    }
 }

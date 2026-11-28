@@ -13,8 +13,8 @@ The feature set is deliberately shaped around the lifecycle of a financial docum
 - **Secure tenancy first:** JWTs carry `tenant_id` and `user_id`; the request context and tenant-owned data access use those claims to enforce the isolation boundary a multi-customer document product needs.
 - **Durable document intake:** PDF and text uploads are stored with status tracking, original-file download, soft deletion, and a 20 MB limit. The source remains auditable even while asynchronous processing is still running.
 - **Asynchronous ingestion:** Kafka separates the upload request from extraction and indexing. Failed jobs are retried and routed to a dead-letter topic; tenant administrators can request replay. DLQ publication safety, replay, and metrics are implemented; production topic settings, permissions, and alerting still need deployment verification.
-- **Retrieval-ready content:** Extracted text is split into chunks of up to 512 whitespace-delimited terms with 50-term overlap; this count uses whitespace splitting rather than a model tokenizer. PDF page counts are stored, but chunk-level page numbers are not currently assigned, so source citations may not include a page number.
-- **Tenant-safe semantic search:** Gemini embeddings and PostgreSQL/pgvector cosine retrieval filter by tenant and selected documents, returning five sources by default. This keeps relevance useful without weakening authorization.
+- **Retrieval-ready content:** Extracted text is split into chunks of up to 512 whitespace-delimited terms with 50-term overlap; this count uses whitespace splitting rather than a model tokenizer. PDF page text is preserved so chunks can carry page numbers and detected section headings into citations.
+- **Tenant-safe hybrid search:** Gemini query embeddings retrieve cosine-vector candidates, while PostgreSQL full-text search uses compound-query facets. Reciprocal Rank Fusion combines the tenant- and document-scoped candidate lists before returning five sources by default.
 - **Inspectable query flow:** Queries use a fixed classify, retrieve, and generate pipeline with tenant-scoped session history, structured citations, and recorded stage traces.
 - **Evidence-based comparison:** Comparison retrieves evidence independently for each requested document, reducing the risk that one document silently dominates the result.
 - **Provider resilience:** Gemini handles embeddings while OpenRouter handles generation, with response validation, circuit breakers, and local fallback behavior for generation failures. Provider roles and configuration are explicit.
@@ -142,6 +142,40 @@ docker compose --env-file findoc-rag/.env -f docker-compose.yml -f docker-compos
 ```
 
 The observability Compose profile and development credentials are for local use, not production deployment. See the [backend developer runbook](findoc-rag/README.md#run-observability) for service details and configuration.
+
+## Run the Golden Evaluation Set
+
+The golden set provides a live end-to-end quality check for the sample financial agreement. It validates answer facts and forbidden facts, expected intent, source evidence, recall@K, MRR, nDCG, and query latency.
+
+Start the normal application stack and ensure Gemini embedding and generation provider credentials are configured:
+
+```bash
+docker compose --env-file findoc-rag/.env up -d
+cd findoc-rag
+./gradlew evalHarness --console=plain
+```
+
+The harness:
+
+1. Authenticates with the seeded demo account.
+2. Uploads `../sample-service-agreement.pdf`.
+3. Waits for ingestion to reach `READY`.
+4. Runs all 15 cases in `src/test/resources/eval/sample-service-agreement.golden.json`.
+5. Writes a uniquely timestamped JSON report and matching log under `build/eval/`.
+
+The default 30-second delay between queries helps avoid free-tier provider rate limits. The default quality threshold is 80%; the command exits with failure when an evaluated pass rate falls below it or every generation result is provider-offline. Existing reports are never overwritten.
+
+Run the Python runner directly to override the backend, delay, fixture, retrieval depth, threshold, or output:
+
+```bash
+python3 eval/run_golden_eval.py \
+  --base-url http://localhost:8080 \
+  --request-delay 30 \
+  --retrieval-k 5 \
+  --minimum-pass-rate 0.90
+```
+
+Use `--request-delay 0` for a fast run when the provider quota is not constrained. Set `GEMINI_API_KEY` and `OPENROUTER_API_KEY` in `findoc-rag/.env` or the process environment before running the live check; Gemini is required for ingestion, and provider-offline generation responses are reported separately rather than treated as answer-quality passes.
 
 ## Developer Guide
 

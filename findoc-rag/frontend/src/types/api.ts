@@ -25,6 +25,7 @@ export interface AgentSourceResponse {
   content: string;
   similarityScore: number;
   pageNumber: number | null;
+  sectionHeading: string | null;
 }
 
 export interface AgentResponse {

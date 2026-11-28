@@ -1,6 +1,6 @@
 # FinDocRAG: Backend and Developer Setup
 
-Tenant-aware document intelligence application built with Spring Boot 3.2, Java 17, PostgreSQL with pgvector, Apache Kafka, and a Vite/React frontend. It supports document upload and download, asynchronous PDF/text ingestion, cosine-similarity retrieval, grounded agent responses with citations, session-aware queries, document comparison, query traces, tenant-scoped persistence, and an optional local Prometheus/Grafana/Tempo observability stack.
+Tenant-aware document intelligence application built with Spring Boot 3.2, Java 17, PostgreSQL with pgvector, Apache Kafka, and a Vite/React frontend. It supports document upload and download, asynchronous PDF/text ingestion, tenant-scoped hybrid retrieval (cosine-vector plus PostgreSQL full-text search fused with RRF), grounded agent responses with page/section-aware citations, session-aware queries, document comparison, query traces, and an optional local Prometheus/Grafana/Tempo observability stack.
 
 ## Prerequisites
 
@@ -125,6 +125,37 @@ Run frontend checks from `frontend/`:
 ```bash
 npm run build
 npm run lint
+```
+
+## Run the Golden Evaluation Harness
+
+With the backend and local PostgreSQL/Kafka stack running and provider credentials configured:
+
+```bash
+./gradlew evalHarness --console=plain
+```
+
+The harness authenticates with the seeded demo account, uploads `../sample-service-agreement.pdf`, waits for ingestion, and asks all 15 cases in `src/test/resources/eval/sample-service-agreement.golden.json`. The fixture covers penalties, payment boundaries, SLA thresholds, maintenance exclusions, disclosures, liability, termination, disputes, and negative cases.
+
+Each case checks required facts, forbidden facts, and expected intent. When relevance labels are present, the report also calculates source Recall@K, MRR, nDCG, and relevant/retrieved evidence counts. Responses starting with the backend's provider-offline fallback are marked `not evaluated` and excluded from the answer pass-rate denominator.
+
+The runner writes uniquely timestamped files under `build/eval/`, for example:
+
+- `build/eval/golden-results-20261126T101828.123456Z.json`
+- `build/eval/golden-eval.log`
+
+Existing reports are never overwritten. The JSON report includes the document ID and chunk count, summary and retrieval metrics, threshold settings, latency, and per-case evidence and failure details.
+
+To reduce free-tier provider rate limiting, the runner waits 30 seconds after each successful query before sending the next case (14 waits for the 15-case fixture). Set `--request-delay` to change this interval or `0` to disable it. It fails below an 80% pass rate by default.
+
+Run the Python runner directly to override the backend, delay, quality threshold, retrieval depth, fixture, PDF, or output:
+
+```bash
+python3 eval/run_golden_eval.py \
+  --base-url http://localhost:8080 \
+  --request-delay 30 \
+  --retrieval-k 5 \
+  --minimum-pass-rate 0.90
 ```
 
 `test` runs the backend unit suite without Docker or live services. `integrationTest` runs only tests tagged `integration`; these use Testcontainers for PostgreSQL/pgvector and Kafka and require an accessible Docker socket. This task is separate from `localIntegrationTest`, which runs tests tagged `local-integration` against the PostgreSQL database named by `TEST_DB_NAME` (default `findoc-test-db`) and the Kafka broker configured by `KAFKA_BOOTSTRAP_SERVERS`. The local database must already exist before running the local suite:

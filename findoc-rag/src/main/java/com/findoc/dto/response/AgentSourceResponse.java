@@ -8,6 +8,7 @@ public record AgentSourceResponse(
     String filename,
     String content,
     double similarityScore,
-    Integer pageNumber
+    Integer pageNumber,
+    String sectionHeading
 ) {
 }

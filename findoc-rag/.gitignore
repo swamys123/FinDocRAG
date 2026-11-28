@@ -1,6 +1,7 @@
 .gradle/
 build/
 *.class
+__pycache__/
 # Local dotenv files can contain secrets; keep the checked-in template visible.
 .env
 *.env

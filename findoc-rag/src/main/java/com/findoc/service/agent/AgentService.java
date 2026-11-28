@@ -40,6 +40,7 @@ import java.util.*;
 @Service
 public class AgentService {
     private static final int MAX_HISTORY_MESSAGES = 10;
+    private static final int MIN_RETRIEVAL_CANDIDATES = 20;
 
     private final DocumentChunkRepository chunkRepository;
     private final DocumentRepository documentRepository;
@@ -97,16 +98,22 @@ public class AgentService {
 
         long vectorSearchStartedAt = System.nanoTime();
         float[] queryEmbedding = embeddingService.embed(request.query());
+        int candidateLimit = Math.max(topK, MIN_RETRIEVAL_CANDIDATES);
+        String lexicalQuery = QueryFacetExtractor.expandForLexicalSearch(request.query());
         List<DocumentChunk> matches = ids.isEmpty()
-            ? chunkRepository.searchSimilar(queryEmbedding, tenantId, topK)
-            : chunkRepository.searchSimilarInDocuments(queryEmbedding, tenantId, ids, topK);
+            ? chunkRepository.searchHybrid(lexicalQuery, queryEmbedding, tenantId, candidateLimit, topK)
+            : chunkRepository.searchHybridInDocuments(
+                lexicalQuery, queryEmbedding, tenantId, ids, candidateLimit, topK);
 
-        List<String> sourceChunks = matches.stream().map(DocumentChunk::getContent).limit(topK).toList();
+        List<String> sourceChunks = matches.stream().limit(topK).map(this::generationContext).toList();
         steps.add("vector_search");
         ArrayNode scores = objectMapper.createArrayNode();
         matches.stream().limit(topK).map(match -> cosineSimilarity(match.getEmbedding(), queryEmbedding))
             .forEach(scores::add);
-        ObjectNode vectorInput = objectNode().put("topK", topK);
+        ObjectNode vectorInput = objectNode()
+            .put("method", "hybrid_rrf")
+            .put("topK", topK)
+            .put("candidateLimit", candidateLimit);
         ArrayNode documentIds = objectMapper.createArrayNode();
         ids.forEach(id -> documentIds.add(id.toString()));
         vectorInput.set("documentIds", documentIds);
@@ -315,14 +322,31 @@ public class AgentService {
     }
 
     private AgentSourceResponse toSourceResponse(DocumentChunk chunk, float[] queryEmbedding) {
+        JsonNode metadata = parseChunkMetadata(chunk.getMetadata());
         return new AgentSourceResponse(
             chunk.getId(),
             chunk.getDocument().getId(),
             chunk.getDocument().getFilename(),
             chunk.getContent(),
             cosineSimilarity(chunk.getEmbedding(), queryEmbedding),
-            pageNumber(chunk.getMetadata())
+            metadata.path("pageNumber").canConvertToInt() ? metadata.path("pageNumber").asInt() : null,
+            metadata.path("sectionHeading").isTextual() ? metadata.path("sectionHeading").asText() : null
         );
+    }
+
+    private String generationContext(DocumentChunk chunk) {
+        JsonNode metadata = parseChunkMetadata(chunk.getMetadata());
+        List<String> labels = new ArrayList<>();
+        if (metadata.path("sectionHeading").isTextual()) {
+            labels.add(metadata.path("sectionHeading").asText());
+        }
+        if (metadata.path("pageNumber").canConvertToInt()) {
+            labels.add("page " + metadata.path("pageNumber").asInt());
+        }
+        if (labels.isEmpty()) {
+            return chunk.getContent();
+        }
+        return "[" + String.join(" | ", labels) + "]\n" + chunk.getContent();
     }
 
     private List<SessionMessage> recentHistory(List<SessionMessage> messages) {
@@ -357,16 +381,14 @@ public class AgentService {
         return dotProduct / Math.sqrt(sourceMagnitude * queryMagnitude);
     }
 
-    private Integer pageNumber(String metadata) {
+    private JsonNode parseChunkMetadata(String metadata) {
         if (metadata == null || metadata.isBlank()) {
-            return null;
+            return objectNode();
         }
         try {
-            return objectMapper.readTree(metadata).path("pageNumber").canConvertToInt()
-                ? objectMapper.readTree(metadata).path("pageNumber").asInt()
-                : null;
+            return objectMapper.readTree(metadata);
         } catch (JsonProcessingException exception) {
-            return null;
+            return objectNode();
         }
     }
 

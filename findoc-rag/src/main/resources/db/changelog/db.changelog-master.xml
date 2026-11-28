@@ -15,4 +15,5 @@
     <include file="classpath:/db/changelog/db.changelog-008-idempotency-keys.xml"/>
     <include file="classpath:/db/changelog/db.changelog-009-document-content-hash.xml"/>
     <include file="classpath:/db/changelog/db.changelog-010-outbox-trace-context.xml"/>
+    <include file="classpath:/db/changelog/db.changelog-011-hybrid-retrieval.xml"/>
 </databaseChangeLog>
