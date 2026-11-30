@@ -113,12 +113,15 @@ Use `.env.example` as the non-secret configuration reference. It includes databa
 Run from this directory:
 
 ```bash
+./gradlew composeConfigTest --console=plain
 ./gradlew compileJava --console=plain
 ./gradlew test --console=plain
 ./gradlew localIntegrationTest --console=plain
 ./gradlew integrationTest --console=plain
 ./gradlew correctnessTest --console=plain
 ```
+
+`composeConfigTest` validates the root Compose definition with the Docker Compose CLI without starting containers. It is separate from `test`, which does not require Docker Compose.
 
 Run frontend checks from `frontend/`:
 
