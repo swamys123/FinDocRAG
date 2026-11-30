@@ -80,6 +80,16 @@ bootRun{
 tasks.named('test') {
     useJUnitPlatform()
     exclude '**/*IntegrationTest.class'
+    exclude '**/DockerComposeConfigurationTest.class'
+}
+
+tasks.register('composeConfigTest', Test) {
+    description = 'Validates the repository Docker Compose definition with the Docker Compose CLI.'
+    group = 'verification'
+    useJUnitPlatform()
+    testClassesDirs = sourceSets.test.output.classesDirs
+    classpath = sourceSets.test.runtimeClasspath
+    include '**/DockerComposeConfigurationTest.class'
 }
 
 tasks.register('integrationTest', Test) {

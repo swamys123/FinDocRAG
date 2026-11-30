@@ -43,7 +43,8 @@
   <text x="725" y="336" class="label">PostgreSQL</text>
   <text x="725" y="365" class="text">Tenant-scoped documents</text>
   <text x="725" y="388" class="text">Chunks and audit traces</text>
-  <text x="725" y="411" class="text">pgvector cosine search</text>
+  <text x="725" y="411" class="text">Cosine + full-text RRF</text>
+  <text x="725" y="434" class="text">Outbox and idempotency</text>
   <text x="725" y="447" class="small">Liquibase schema and seed data</text>
 
   <rect x="980" y="115" width="160" height="125" class="box" fill="#f4e3b2"/>
@@ -79,5 +80,5 @@
   <text x="480" y="382" class="small">consume</text>
 
   <rect x="60" y="650" width="1080" height="52" rx="10" fill="#172b3a"/>
-  <text x="85" y="682" font-family="sans-serif" font-size="14" fill="#ffffff">Security and reliability cross-cut the flow: tenant predicates, JWT claims, trace context, retries, circuit breakers, and validation.</text>
+  <text x="85" y="682" font-family="sans-serif" font-size="14" fill="#ffffff">Cross-cutting: tenant/JWT security, trace context, outbox/idempotency, retries, DLQ, and Prometheus/Grafana/Tempo observability.</text>
 </svg>

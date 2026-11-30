@@ -18,7 +18,7 @@
 
 ## Validation performed
 
-- Backend unit suite: 103 tests, 0 failures/errors; run with a sanitized temporary Gradle build script, which was removed after validation.
+- Backend unit suite: 109 tests, 0 failures/errors; run with `./gradlew test --rerun-tasks`.
 - Evaluator suite: 10 tests passed; the 15-case fixture has unique IDs. An earlier saved report had a genuine confidentiality coverage miss; the latest live run passes that case and the complete fixture.
 - Frontend TypeScript check: `npx tsc -b` passed.
 - `git diff --check` passed; Liquibase changelog XML parses.

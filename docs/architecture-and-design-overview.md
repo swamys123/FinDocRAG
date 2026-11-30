@@ -166,6 +166,7 @@ Idempotency does not cover every API. Its supported writes are upload, query, an
 ## Operational and review notes
 
 - Database schema is managed by Liquibase; Hibernate validates rather than creates the schema.
+- The linked SVG is a high-level component map; the detailed runtime data flows and guarantees are authoritative in this Markdown overview and in the linked handoffs.
 - The application exposes health, info, and metrics endpoints. DLQ publication has a counter, while circuit-breaker metrics remain an optional deployment-driven follow-up.
 - Agent query and comparison orchestration are transactional across retrieval, provider calls, and persistence. In contrast with ingestion, provider calls are not explicitly separated from the database transaction; review transaction duration under slow provider responses.
 - Review configured ingestion lease, retry/backoff, DLQ retention/replication, Kafka permissions, and alerting against the production environment; local defaults are not evidence of effective production settings.
@@ -174,7 +175,7 @@ Idempotency does not cover every API. Its supported writes are upload, query, an
 
 ## Documentation handoff
 
-- **Completed:** Added an as-built system overview covering runtime boundaries, upload/ingestion, the outbox, retrieval/agent flow, cross-cutting patterns, consistency guarantees, and operational caveats.
+- **Completed:** Added an as-built system overview covering runtime boundaries, upload/ingestion, the outbox, hybrid retrieval/agent flow, observability, cross-cutting patterns, consistency guarantees, and operational caveats.
 - **Pending:** Keep this guide aligned when major runtime boundaries or reliability guarantees change; complete the production Kafka/DLQ configuration and alerting verification tracked by the implementation status.
 - **Validation performed:** Reviewed the overview against the current Spring services, controllers, repositories, Kafka and schema-management configuration, and linked design records; verified the local documentation references.
 - **Next item:** Verify production DLQ topic settings, permissions, and alerting as recorded in the implementation-status index.

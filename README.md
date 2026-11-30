@@ -155,6 +155,15 @@ cd findoc-rag
 ./gradlew evalHarness --console=plain
 ```
 
+For the same live validation sequence recorded above, start the backend explicitly, then run the harness from `findoc-rag/`:
+
+```bash
+cd findoc-rag
+./gradlew clean bootRun
+# In a second terminal, from findoc-rag/:
+./gradlew evalHarness --console=plain
+```
+
 The harness:
 
 1. Authenticates with the seeded demo account.
@@ -164,6 +173,8 @@ The harness:
 5. Writes a uniquely timestamped JSON report and matching log under `build/eval/`.
 
 The default 30-second delay between queries helps avoid free-tier provider rate limits. The default quality threshold is 80%; the command exits with failure when an evaluated pass rate falls below it or every generation result is provider-offline. Existing reports are never overwritten.
+
+Latest validated live run: 15/15 cases passed (`100%`), 15 were evaluated, 0 generation results were provider-offline, and average query latency was 7.675 seconds. At retrieval cutoff `K=5`, mean source Recall@5 was `1.0`, mean MRR was `0.833`, and mean source nDCG was `0.867` across 14 evidence-labeled cases. This is the result of the five-chunk sample-document fixture, not a broad multi-document benchmark. The saved report is [`findoc-rag/build/eval/golden-results-live-20261128T045218.921355Z.json`](findoc-rag/build/eval/golden-results-live-20261128T045218.921355Z.json).
 
 Run the Python runner directly to override the backend, delay, fixture, retrieval depth, threshold, or output:
 
@@ -190,7 +201,7 @@ cd findoc-rag
 JAVA_TOOL_OPTIONS="-Dapi.version=1.44" ./gradlew test integrationTest correctnessTest --console=plain
 ```
 
-`test` runs the backend unit tests. `integrationTest` and `correctnessTest` run Docker-backed Testcontainers tests and require an accessible Docker socket. The `JAVA_TOOL_OPTIONS` setting provides Docker API compatibility for Docker 29/Testcontainers. In the verified environment, these suites passed 97 unit, 1 integration, and 38 correctness tests.
+`test` runs the backend unit tests. `integrationTest` and `correctnessTest` run Docker-backed Testcontainers tests and require an accessible Docker socket. The `JAVA_TOOL_OPTIONS` setting provides Docker API compatibility for Docker 29/Testcontainers. In the verified environment, these suites passed 109 unit, 1 integration, and 38 correctness tests.
 
 `localIntegrationTest` is a separate suite that requires a pre-existing local PostgreSQL test database and reachable Kafka. To run all four backend test tasks after those dependencies are ready:
 
