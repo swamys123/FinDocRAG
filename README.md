@@ -190,7 +190,7 @@ cd findoc-rag
 JAVA_TOOL_OPTIONS="-Dapi.version=1.44" ./gradlew test integrationTest correctnessTest --console=plain
 ```
 
-`test` runs the backend unit tests. `integrationTest` and `correctnessTest` run Docker-backed Testcontainers tests and require an accessible Docker socket. The `JAVA_TOOL_OPTIONS` setting provides Docker API compatibility for Docker 29/Testcontainers. In the verified environment, these suites passed 97 unit, 1 integration, and 38 correctness tests.
+`test` runs the backend unit tests. `integrationTest` and `correctnessTest` run Docker-backed Testcontainers tests and require an accessible Docker socket. The `JAVA_TOOL_OPTIONS` setting provides Docker API compatibility for Docker 29/Testcontainers. In the verified environment, these suites passed 109 unit, 1 integration, and 38 correctness tests.
 
 `localIntegrationTest` is a separate suite that requires a pre-existing local PostgreSQL test database and reachable Kafka. To run all four backend test tasks after those dependencies are ready:
 

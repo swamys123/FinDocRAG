@@ -6,7 +6,7 @@ The implementation is now beyond the initial scaffold and includes the main tena
 
 Previously recorded validation (not rerun during this documentation update):
 
-- `test`: **97 passed**; Docker-backed `integrationTest`: **1 passed**; `correctnessTest`: **38 passed** using `JAVA_TOOL_OPTIONS=-Dapi.version=1.44`.
+- `test`: **109 passed**; Docker-backed `integrationTest`: **1 passed**; `correctnessTest`: **38 passed** using `JAVA_TOOL_OPTIONS=-Dapi.version=1.44`.
 - On 2026-10-26, `localIntegrationTest` passed all **5 tests** against local PostgreSQL/pgvector and Kafka, including three live-provider tests.
 - Frontend `npm test`: **8 passed** across the login and recent-trace component suites; `npm run build` and `npm run lint` passed; `npm audit` reported no vulnerabilities.
 
