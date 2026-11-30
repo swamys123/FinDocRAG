@@ -104,9 +104,13 @@ The live golden evaluation is separate from the unit and Testcontainers suites. 
 ./gradlew evalHarness --console=plain
 ```
 
+The latest 15/15 live run used `./gradlew clean bootRun` to start the application first, then `./gradlew evalHarness --console=plain` from `findoc-rag/` in a second terminal. The harness used the default 30-second query delay and 80% pass threshold.
+
 The Gradle task runs `eval/run_golden_eval.py` with `../sample-service-agreement.pdf` and `src/test/resources/eval/sample-service-agreement.golden.json`. The fixture contains 15 edge-focused cases and validates answer facts, forbidden facts, intent, source evidence, and ranking quality. It authenticates as the seeded demo user, uploads the PDF, polls until ingestion is ready, runs every case, and writes timestamped JSON and log files under `build/eval/`.
 
 The default inter-query delay is 30 seconds to reduce provider rate limiting, and the default minimum pass rate is 80%. The runner excludes provider-offline fallback responses from the answer-quality denominator instead of counting provider outages as model failures.
+
+Latest validated live run: 15/15 cases passed (`100%`), 15 were evaluated, 0 results were provider-offline, and average query latency was 7.675 seconds. With retrieval cutoff `K=5`, the 14 evidence-labeled cases had mean source Recall@5 `1.0`, mean MRR `0.833`, and mean source nDCG `0.867`. The saved report is [`golden-results-live-20261128T045218.921355Z.json`](../../findoc-rag/build/eval/golden-results-live-20261128T045218.921355Z.json). This run covers one five-chunk sample agreement and is not a broad multi-document ranking benchmark.
 
 Use direct CLI arguments for a custom run:
 
